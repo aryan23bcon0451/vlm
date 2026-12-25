@@ -23,10 +23,10 @@ function SignIn({ setup, again, onDone }: { setup: boolean; again: boolean; onDo
     setBusy(true); setProblem('')
     try { await api(setup ? '/auth/setup' : asking ? '/auth/request' : '/auth/login', 'POST', f); if (asking) { setSent(true); setAsking(false); setBusy(false) } else await onDone() } catch (e) { setProblem(errorText(e)); setBusy(false) }
   }
-  if (sent) return <div className="grid min-h-screen place-items-center p-5"><div className="card grid w-full max-w-sm justify-items-center gap-4 p-7 text-center" role="status"><Mark /><h1 className="text-xl">Request sent</h1>
+  if (sent) return <div className="grid min-h-dvh place-items-center p-4 sm:p-5"><div className="card grid w-full max-w-sm justify-items-center gap-4 p-7 text-center" role="status"><Mark /><h1 className="text-xl">Request sent</h1>
     <p>The administrator now decides. Once you are approved, sign in with the email and password you just entered.</p><Button variant="primary" onClick={() => setSent(false)}>Back to sign in</Button></div></div>
-  return <div className="grid min-h-screen place-items-center p-5">
-    <form onSubmit={submit} className="card grid w-full max-w-sm gap-4 p-7">
+  return <div className="grid min-h-dvh place-items-center p-4 sm:p-5">
+    <form onSubmit={submit} className="card grid w-full max-w-sm gap-4 p-5 sm:p-7">
       <div className="grid justify-items-center gap-3 text-center"><Mark /><h1 className="text-xl">{setup ? 'Create the administrator' : asking ? 'Request access' : again ? 'Sign in again' : 'Sign in to SeedGround'}</h1>
         <p>{setup ? 'This first account manages SeedGround and approves other people.' : asking ? 'The administrator must approve you before you can sign in.' : again ? 'Your session ended. Your page is still open, and unsaved work is kept.' : 'Only approved people can sign in.'}</p></div>
       {problem && <div className="-mb-4"><Notice>{problem}</Notice></div>}

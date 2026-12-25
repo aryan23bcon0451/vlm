@@ -19,11 +19,11 @@ export default function Review() {
   if (!queue.data) return <State error={queue.error} reload={queue.reload} />
   if (!current) return <div className="grid justify-items-start gap-4 p-5 *:last:w-full lg:p-8">{back}<Empty title="Nothing to review">{ds ? <LinkButton to={`/datasets/${ds}`} variant="primary">Go to the dataset</LinkButton> : <LinkButton to="/annotate" variant="primary">Annotate images</LinkButton>}</Empty></div>
   return (
-    <div className="flex min-h-screen flex-col p-4 lg:h-screen lg:p-5">
-      <div className="mb-4 flex items-center gap-3">{back}<h1 className="text-lg">Review <span className="font-normal text-body">({queue.data.length} waiting)</span></h1></div>
-      <div className="mb-4 flex shrink-0 gap-2 overflow-x-auto p-0.5">
+    <div className="safe-bottom flex h-dvh flex-col px-2 pt-2 sm:px-4 sm:pt-4 lg:p-5">
+      <div className="mb-2 flex items-center gap-3 lg:mb-4">{back}<h1 className="text-lg">Review <span className="font-normal text-body">({queue.data.length} waiting)</span></h1></div>
+      <div className="mb-2 flex shrink-0 gap-2 overflow-x-auto p-0.5 lg:mb-4 short:hidden">
         {queue.data.map(s => <Link key={s.id} to={`/review/${s.id}${scope}`} aria-current={s.id === current.id} title={s.filename}
-          className={'shrink-0 rounded-lg border-2 ' + (s.id === current.id ? 'border-brand-600' : 'border-transparent')}><img src={imageUrl(s.id)} alt={s.filename} className="h-14 w-20 rounded-md object-cover" /></Link>)}
+          className={'shrink-0 rounded-lg border-2 ' + (s.id === current.id ? 'border-brand-600' : 'border-transparent')}><img src={imageUrl(s.id)} alt={s.filename} className="h-11 w-16 rounded-md object-cover lg:h-14 lg:w-20" /></Link>)}
       </div>
       <Item key={current.id} id={current.id} done={() => {
         const i = queue.data!.findIndex(s => s.id === current.id), next = queue.data![i + 1] ?? queue.data![i - 1]
@@ -63,14 +63,14 @@ function Item({ id, done }: { id: number; done: () => void }) {
   const { regions, texts } = data.annotation
   const ids = (t: Text) => (t.kind === 'caption' ? t.links.flatMap(l => l.region_ids) : t.region_ids)
   return (
-    <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_340px] lg:grid-rows-[minmax(0,1fr)]">
-      <div className="h-[55vh] min-h-0 lg:h-auto"><Canvas url={imageUrl(id)} width={data.width} height={data.height} regions={regions} selected={selected} readOnly colorOf={l => classColor(data.classes, l)} onSelect={setSelected} /></div>
-      <aside className="card flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 gap-2 stack:flex-col lg:gap-4">
+      <div className="min-h-0 min-w-0 flex-1"><Canvas url={imageUrl(id)} width={data.width} height={data.height} regions={regions} selected={selected} readOnly colorOf={l => classColor(data.classes, l)} onSelect={setSelected} /></div>
+      <aside className="card flex min-h-0 flex-col side:w-72 side:shrink-0 lg:!w-[340px] stack:h-[46%]">
         <div className="relative min-h-0 flex-1 divide-y divide-line overflow-y-auto">
           <section className="p-4"><h2>{data.filename}</h2><p className="mt-1 text-xs">Annotated by {data.annotated_by} · annotation score {data.score}{data.lot && ` · lot ${data.lot}`}</p></section>
           <section className="p-4"><h2 className="mb-1">Is every seed outlined?</h2><p className="text-xs">{regions.length} regions drawn. Counts are wrong if any seed was missed, and no automatic check can tell.</p></section>
           <section className="p-4">
-            <h2 className="mb-1">Does each text match its region?</h2><p className="mb-3 text-xs">Click a text to highlight what it points to.</p>
+            <h2 className="mb-1">Does each text match its region?</h2><p className="mb-3 text-xs">Choose a text to highlight what it points to.</p>
             <div className="grid gap-2">{texts.map(t => <div key={t.id} className="rounded-lg border border-line p-3 hover:border-brand-500">
               <button type="button" className="w-full text-left" onClick={() => setSelected(ids(t))}>
                 <span className="text-xs font-semibold text-brand-700">{NAMES[t.kind]}</span><span className="block text-ink">{t.text}</span>
@@ -81,7 +81,7 @@ function Item({ id, done }: { id: number; done: () => void }) {
           </section>
           <section className="p-4"><h2 className="mb-3">Checks</h2><Checks checks={data.checks} onPick={r => setSelected([r])} /></section>
         </div>
-        <div className="border-t border-line p-4">
+        <div className="border-t border-line p-3 lg:p-4">
           {problem && <Notice>{problem}</Notice>}
           {rejecting ? <form className="grid gap-2" onSubmit={e => { e.preventDefault(); void act('reject') }}>
             <label htmlFor="reason" className="font-medium text-ink">What needs fixing?</label>

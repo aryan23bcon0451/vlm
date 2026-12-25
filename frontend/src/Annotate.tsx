@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ChevronLeft, ChevronRight, Circle, Hand, MousePointer2, Pentagon, Redo2, ScanSearch, Send, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronUp, CopyCheck, ChevronRight, Circle, Hand, MousePointer2, Pentagon, Redo2, ScanSearch, Send, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react'
 import { api, ApiError, classColor, errorText, imageUrl, useApi, type Annotation, type Detail, type Kind, type Region, type Sample, type Text } from './api'
 import Canvas, { type Tool } from './Canvas'
 import { freshBoxes } from './fresh'
 import { shiftLinks } from './links'
 import { withStandardTexts } from './standard'
-import { Back, Button, Checks, Empty, LinkButton, Notice, State, StatusBadge } from './ui'
+import { Back, Button, Checks, Empty, LinkButton, Notice, STACK, State, StatusBadge, useMedia } from './ui'
 
 export function AnnotateNext() {
   const { data, error, reload } = useApi<Sample[]>('/images')
@@ -50,6 +50,9 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const editable = meta.status === 'todo' || meta.status === 'needs_fix'
+  const stacked = useMedia(STACK)
+  const [multi, setMulti] = useState(false)
+  const [details, setDetails] = useState(false) // on small screens the lists stay folded, so the picture is large
 
   // --- saving: one request at a time, always sending the newest document
   const latest = useRef(doc), dirty = useRef(false), rev = useRef(initial.revision)
@@ -94,11 +97,12 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
     if (!editable) return
     const now = Date.now(), merge = key && lastEdit.current.key === key && now - lastEdit.current.at < 1200
     lastEdit.current = { key, at: now }
-    if (!merge) setPast(p => [...p.slice(-99), latest.current])
+    const before = latest.current // read now: React may run the function below after put() has replaced it
+    if (!merge) setPast(p => [...p.slice(-99), before])
     setFuture([]); put(next)
   }
-  const undo = () => { if (!past.length) return; setFuture(f => [latest.current, ...f]); setPast(past.slice(0, -1)); lastEdit.current.key = ''; put(past[past.length - 1]) }
-  const redo = () => { if (!future.length) return; setPast(p => [...p, latest.current]); setFuture(future.slice(1)); put(future[0]) }
+  const undo = () => { if (!past.length) return; const now = latest.current; setFuture(f => [now, ...f]); setPast(past.slice(0, -1)); lastEdit.current.key = ''; put(past[past.length - 1]) }
+  const redo = () => { if (!future.length) return; const now = latest.current; setPast(p => [...p, now]); setFuture(future.slice(1)); put(future[0]) }
 
   // --- edits
   const classes = meta.classes
@@ -130,6 +134,7 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
   const setText = (id: string, patch: Partial<Text>, key?: string) => edit({ ...doc, texts: doc.texts.map(t => (t.id === id ? { ...t, ...patch } : t)) }, key)
   const addText = (kind: Kind) => {
     const id = uid()
+    setDetails(true)
     edit({ ...doc, texts: [...doc.texts, { id, kind, text: '', answer: '', region_ids: kind === 'referring' || kind === 'qa' ? selected : [], links: [] }] })
     setTimeout(() => document.getElementById('text-' + id)?.focus())
   }
@@ -147,7 +152,7 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
         edit({ ...now, regions: [...now.regions, ...added] })
         setSelected(added.map(r => r.id)); setTool('select')
       }
-      setFound(added.length ? `${added.length} seeds outlined and selected. Check for missed or merged seeds. Then press the number of the most common class, and click each exception to correct it.`
+      setFound(added.length ? `${added.length} seeds outlined and selected. Check for missed or merged seeds. Then choose the most common class, and select each exception to correct it.`
         : boxes.length ? 'No new seeds found. Everything detected is already outlined.' : 'No seeds found. Detection needs seeds that stand out from a plain background.')
     } catch (e) { if (alive.current) setError(errorText(e)) }
     if (alive.current) setDetecting(false)
@@ -187,6 +192,7 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
       if (/^[0-9]$/.test(k)) { const c = classes[(Number(k) + 9) % 10]; if (c) pickClass(c.name) }
       if (k === 'd' && !detecting) void detect()
       if (k === 's') void act('submit')
+      if (k === 'm') { setMulti(!multi); setTool('select') }
       const t = TOOLS.find(t => t[2].toLowerCase() === k)
       if (t) setTool(t[0])
     }
@@ -195,62 +201,69 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
   })
 
   const fails = meta.checks.filter(c => c.severity === 'fail').length
+  const tools = <>{TOOLS.map(([t, name, key, Icon]) => <button key={t} type="button" title={`${name} (${key})`} aria-label={name} aria-pressed={tool === t}
+    onClick={() => setTool(t)} className={'grid shrink-0 place-items-center rounded-lg p-2.5 ' + (tool === t ? 'bg-brand-600 text-white' : 'hover:bg-gray-100')}><Icon size={18} /></button>)}
+    <button type="button" title="Select several (M, or hold Shift)" aria-label="Select several" aria-pressed={multi} onClick={() => { setMulti(!multi); setTool('select') }}
+      className={'grid shrink-0 place-items-center rounded-lg p-2.5 ' + (multi ? 'bg-amber-100 text-amber-900' : 'hover:bg-gray-100')}><CopyCheck size={18} /></button></>
   return (
-    <div className="flex min-h-screen flex-col p-4 lg:h-screen lg:p-5">
-      <header className="mb-4 flex flex-wrap items-center gap-3">
-        <Button aria-label="Back to the dataset" title="Save and go back to the dataset" disabled={busy} onClick={() => leave(`/datasets/${meta.dataset_id}`)}><ArrowLeft size={16} /> Dataset</Button>
-        <nav aria-label="Images in this dataset" className="flex items-center gap-2">
+    <div className="safe-bottom flex h-dvh flex-col overflow-y-auto px-2 pt-2 sm:px-4 sm:pt-4 lg:p-5">
+      <header className="mb-2 flex flex-wrap items-center gap-2 lg:mb-4 lg:gap-3">
+        <Button aria-label="Back to the dataset" title="Save and go back to the dataset" disabled={busy} onClick={() => leave(`/datasets/${meta.dataset_id}`)}><ArrowLeft size={16} /> <span className="max-sm:hidden">Dataset</span></Button>
+        <nav aria-label="Images in this dataset" className="flex items-center gap-1.5 sm:gap-2">
           <Button className="!px-2.5" aria-label="Previous image" title="Previous image (←)" disabled={busy || !meta.previous} onClick={() => go(meta.previous)}><ChevronLeft size={18} /></Button>
           <span className="text-xs whitespace-nowrap tabular-nums">{meta.position} of {meta.total}</span>
           <Button className="!px-2.5" aria-label="Next image" title="Next image (→)" disabled={busy || !meta.next} onClick={() => go(meta.next)}><ChevronRight size={18} /></Button>
         </nav>
-        <h1 className="text-lg">{meta.filename}</h1><StatusBadge s={meta} />
-        <span className="text-xs" role="status">{!editable ? '' : saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Not saved'}</span>
-        <div className="ml-auto flex gap-2">
+        <h1 className="max-w-28 truncate text-sm sm:max-w-72 sm:text-lg max-sm:order-1 short:hidden" title={meta.filename}>{meta.filename}</h1><span className={'short:hidden ' + (editable ? 'max-sm:hidden' : 'max-sm:order-1')}><StatusBadge s={meta} /></span>
+        <span className="text-xs max-sm:ml-auto" role="status">{!editable ? '' : saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Not saved'}</span>
+        <div className="ml-auto flex gap-2 max-sm:order-2 max-sm:w-full max-sm:*:last:grow">
           {editable ? <>
-            <Button title="Detect seeds (D)" disabled={detecting} onClick={detect}><ScanSearch size={16} /> {detecting ? 'Detecting…' : 'Detect seeds'}</Button>
+            <Button title="Detect seeds (D)" disabled={detecting} onClick={detect}><ScanSearch size={16} /> {detecting ? 'Detecting…' : <span>Detect<span className="max-sm:hidden"> seeds</span></span>}</Button>
             <Button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 size={16} /></Button>
             <Button aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></Button>
-            <Button variant="primary" disabled={busy || fails > 0 || saveState !== 'saved'} title={fails ? 'Fix the failed checks first' : 'Submit and open the next image (S)'} onClick={() => act('submit')}><Send size={16} /> Submit for review</Button>
+            <Button variant="primary" disabled={busy || fails > 0 || saveState !== 'saved'} title={fails ? 'Fix the failed checks first' : 'Submit and open the next image (S)'} onClick={() => act('submit')}><Send size={16} /> <span>Submit<span className="max-sm:hidden"> for review</span></span></Button>
           </> : <Button disabled={busy} onClick={() => act('reopen')}>Reopen for editing</Button>}
         </div>
       </header>
       {error && <Notice action={conflict ? <Button onClick={() => { dirty.current = false; reload() }}>Discard and reload</Button> : saveState === 'error' ? <Button onClick={flush}>Retry</Button> : undefined}>{error}</Notice>}
-      {found && <p role="status" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-brand-700">{found}
+      {found && <p role="status" className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-brand-700 max-lg:text-xs lg:mb-4 lg:px-4 lg:py-3">{found}
         <button type="button" aria-label="Dismiss" className="p-1" onClick={() => setFound('')}><X size={16} /></button></p>}
-      {meta.status === 'needs_fix' && meta.reject_reason && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900"><b>{meta.reviewed_by || 'Reviewer'}:</b> {meta.reject_reason}</p>}
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_340px] lg:grid-rows-[minmax(0,1fr)]">
-        <div className="relative h-[60vh] min-h-0 lg:h-auto">
-          <Canvas url={imageUrl(meta.id)} width={meta.width} height={meta.height} regions={doc.regions} selected={selected} tool={tool}
+      {meta.status === 'needs_fix' && meta.reject_reason && <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 lg:mb-4 lg:px-4 lg:py-3"><b>{meta.reviewed_by || 'Reviewer'}:</b> {meta.reject_reason}</p>}
+      <div className="flex min-h-0 flex-1 gap-2 stack:min-h-[26rem] stack:flex-col lg:gap-4">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"><div className="relative min-h-0 flex-1">
+          <Canvas url={imageUrl(meta.id)} width={meta.width} height={meta.height} regions={doc.regions} selected={selected} tool={tool} multi={multi} inset={editable && !stacked ? 76 : 0}
             readOnly={!editable} colorOf={l => classColor(classes, l)} onSelect={setSelected} onCreate={create} onChange={(id, coords) => setRegion(id, { coords })} />
-          {editable && <div role="toolbar" aria-label="Drawing tools" className="absolute top-3 left-3 flex flex-col gap-1 rounded-xl border border-line bg-white p-1.5 shadow-md">
-            {TOOLS.map(([t, name, key, Icon]) => <button key={t} type="button" title={`${name} (${key})`} aria-label={name} aria-pressed={tool === t}
-              onClick={() => setTool(t)} className={'rounded-lg p-2.5 ' + (tool === t ? 'bg-brand-600 text-white' : 'hover:bg-gray-100')}><Icon size={18} /></button>)}
-          </div>}
-          {tool === 'polygon' && <p className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg bg-ink px-3 py-1.5 text-xs text-white">Click corners, then click the first one or press Enter</p>}
+          {editable && <div role="toolbar" aria-label="Drawing tools" className="absolute top-3 left-3 z-[1] flex max-h-[calc(100%-1.5rem)] flex-col gap-1 overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-md stack:hidden">
+            {tools}</div>}
+          {editable && tool === 'select' && selected.length > 0 && <Button variant="danger" className={'absolute bottom-2 !hidden pointer-coarse:!inline-flex stack:!inline-flex sm:bottom-3 ' + (stacked ? 'left-2' : 'left-20')} onClick={() => removeRegions(selected)}><Trash2 size={16} /> Delete{selected.length > 1 && ` ${selected.length}`}</Button>}
+          {tool === 'polygon' && <p className="pointer-events-none absolute top-2 w-max max-w-[95%] sm:top-3 left-1/2 -translate-x-1/2 rounded-lg bg-ink px-3 py-1.5 text-xs text-white"><span className="pointer-coarse:hidden">Click corners, then click the first one or press Enter</span><span className="hidden pointer-coarse:inline">Tap each corner, then Finish</span></p>}
         </div>
-        <aside className="card relative min-h-0 divide-y divide-line overflow-y-auto">
-          <section className="p-4">
-            <h2 className="mb-1">Class</h2>
-            {editable && <p className="mb-3 text-xs">{selected.length ? `Sets the class of ${selected.length} selected.` : unnamed.length ? `Sets the class of the ${unnamed.length} seed${unnamed.length === 1 ? '' : 's'} without one.` : 'Pick a class, then draw. New regions get this class.'}</p>}
-            <ul className="grid gap-0.5">{classes.map((c, i) => {
+        {editable && <div role="toolbar" aria-label="Drawing tools" className="card flex justify-around p-1 side:hidden">{tools}</div>}</div>
+        <aside className={'card relative min-h-0 divide-y divide-line overflow-y-auto side:w-72 side:shrink-0 lg:!w-[340px] ' + (details ? 'stack:h-[52%]' : 'stack:shrink-0')}>
+          <section className="p-4 stack:p-2">
+            <h2 className="mb-1 stack:sr-only">Class</h2>
+            {editable && <p className="mb-3 text-xs stack:mb-1.5 stack:px-1">{selected.length ? `Sets the class of ${selected.length} selected.` : unnamed.length ? `Sets the class of the ${unnamed.length} seed${unnamed.length === 1 ? '' : 's'} without one.` : 'Pick a class, then draw. New regions get this class.'}</p>}
+            <ul className="grid gap-0.5 stack:flex stack:gap-1.5 stack:overflow-x-auto stack:pb-1 pointer-coarse:[scrollbar-width:none]">{classes.map((c, i) => {
               const n = doc.regions.filter(r => r.label === c.name).length
-              return <li key={c.name}><button type="button" disabled={!editable} aria-pressed={active === c.name} onClick={() => pickClass(c.name)}
-                className={'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left ' + (active === c.name ? 'bg-brand-50 font-semibold text-brand-700' : 'enabled:hover:bg-gray-50')}>
+              return <li key={c.name} className="stack:shrink-0"><button type="button" disabled={!editable} aria-pressed={active === c.name} onClick={() => pickClass(c.name)}
+                className={'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left stack:gap-2 stack:rounded-full stack:border stack:border-gray-300 stack:px-3 ' + (active === c.name ? 'bg-brand-50 font-semibold text-brand-700' : 'enabled:hover:bg-gray-50')}>
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: classColor(classes, c.name) }} /><span className="flex-1 truncate text-ink">{c.name}</span>
                 {n > 0 && <span className="tabular-nums">{n}</span>}
-                <kbd className="w-5 rounded border border-line bg-white text-center text-xs">{i < 10 ? (i + 1) % 10 : ''}</kbd></button></li>
+                <kbd className="w-5 rounded border pointer-coarse:hidden stack:hidden border-line bg-white text-center text-xs">{i < 10 ? (i + 1) % 10 : ''}</kbd></button></li>
             })}</ul>
           </section>
+          <button type="button" aria-expanded={details} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left font-semibold text-ink side:hidden" onClick={() => setDetails(!details)}>
+            <span>{doc.regions.length} regions, {doc.texts.length} texts{fails > 0 && <span className="text-red-700"> · {fails} to fix</span>}</span>{details ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
+          <div className={'divide-y divide-line ' + (details ? '' : 'stack:hidden')}>
           <section className="p-4">
             <h2 className="mb-3">Regions ({doc.regions.length})</h2>
-            {!doc.regions.length && <p>Click Detect seeds, or pick the box tool (B) and draw around each seed.</p>}
+            {!doc.regions.length && <p>Choose Detect seeds, or pick the box tool and draw around each seed.</p>}
             <ul className="grid max-h-60 gap-1 overflow-y-auto">
               {doc.regions.map((r, i) => {
                 const on = selected.includes(r.id)
                 return <li key={r.id} className={'flex items-center gap-2 rounded-md border px-2 ' + (on ? 'border-amber-400 bg-amber-50' : 'border-transparent hover:bg-gray-50')}>
                   <button type="button" aria-pressed={on} className="flex flex-1 items-center gap-2.5 py-1 text-left text-ink"
-                    onClick={e => setSelected(e.shiftKey ? (on ? selected.filter(x => x !== r.id) : [...selected, r.id]) : [r.id])}><span className="w-6 text-right text-xs tabular-nums text-body">{i + 1}</span>
+                    onClick={e => setSelected(e.shiftKey || multi ? (on ? selected.filter(x => x !== r.id) : [...selected, r.id]) : [r.id])}><span className="w-6 text-right text-xs tabular-nums text-body">{i + 1}</span>
                     <span className="size-2.5 rounded-full" style={{ background: classColor(classes, r.label) }} />{r.label || <span className="text-red-700">No class</span>}</button>
                   {editable && <button type="button" aria-label={`Delete region ${i + 1}`} className="p-1 hover:text-red-600" onClick={() => removeRegions([r.id])}><Trash2 size={15} /></button>}
                 </li>
@@ -272,6 +285,7 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
             <h2 className="mb-3">Checks</h2>
             <Checks checks={meta.checks} onPick={ref => doc.regions.some(r => r.id === ref) ? setSelected([ref]) : document.getElementById('text-' + ref)?.focus()} />
           </section>
+          </div>
         </aside>
       </div>
     </div>
@@ -313,7 +327,7 @@ function TextCard({ t, regions, selected, editable, onSelect, onChange, onDelete
           {editable && <button type="button" aria-label={`Unlink ${t.text.slice(l.start, l.end)}`} className="p-0.5 hover:text-red-600" onClick={() => onChange({ links: t.links.filter(x => x !== l) })}><X size={13} /></button>}</div>)}
         {editable && (phrase && selected.length
           ? <Button className="justify-self-start !px-2.5 !py-1 text-xs" onClick={link}>Link “{phrase.length > 24 ? phrase.slice(0, 23) + '…' : phrase}” → {selected.map(name).join(', ')}</Button>
-          : <p>{phrase ? 'Now click its region on the image.' : 'Highlight a phrase above, then click its region.'}</p>)}
+          : <p>{phrase ? 'Now select its region on the image.' : 'Highlight a phrase above, then select its region.'}</p>)}
       </div>}
     </div>
   )

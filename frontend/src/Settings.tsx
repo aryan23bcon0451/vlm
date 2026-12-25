@@ -6,7 +6,7 @@ import { Button, Card, Notice, Page, State } from './ui'
 type Health = { database: string; photo_copies: boolean; photos_waiting: number; last_backup: number | null; backups: boolean }
 function Status() {
   const { data, error, reload } = useApi<Health>('/health')
-  const row = (name: string, ok: boolean, text: string) => <li className="flex items-center gap-3 py-2.5"><span aria-hidden className={'size-2.5 shrink-0 rounded-full ' + (ok ? 'bg-green-600' : 'bg-amber-500')} /><span className="w-32 shrink-0 font-medium text-ink">{name}</span><span>{text}</span></li>
+  const row = (name: string, ok: boolean, text: string) => <li className="flex items-center gap-3 py-2.5"><span aria-hidden className={'size-2.5 shrink-0 rounded-full ' + (ok ? 'bg-green-600' : 'bg-amber-500')} /><span className="w-24 shrink-0 font-medium text-ink sm:w-32">{name}</span><span className="min-w-0 wrap-anywhere">{text}</span></li>
   return <Card title="System status" className="mb-5">{!data ? <State error={error} reload={reload} /> : <ul className="divide-y divide-line">
     {row('Database', true, `Connected (${data.database})`)}
     {row('Photo copies', data.photo_copies && !data.photos_waiting, !data.photo_copies ? 'Off. Photos are only on this computer.' : data.photos_waiting ? `${data.photos_waiting} still to copy to Supabase Storage` : 'Every photo is in Supabase Storage')}

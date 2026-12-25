@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { CheckSquare, Download, ImageIcon, ListChecks, PenTool, Plus, Tags, Upload } from 'lucide-react'
+import { Camera, CheckSquare, Download, ImageIcon, ListChecks, PenTool, Plus, Tags, Upload } from 'lucide-react'
 import { api, errorText, imageUrl, useApi, type Dataset, type Sample, type Status } from './api'
 import { Classes } from './Classes'
 import { BulkDetect, DeleteDataset, LotAdvice, SelectionBar } from './Manage'
@@ -33,8 +33,8 @@ export function Datasets() {
     <Page title="Datasets" actions={<Button variant="primary" onClick={() => setName('')}><Plus size={16} /> New dataset</Button>}>
       {problem && <Notice>{problem}</Notice>}
       {name !== null && <form onSubmit={create} className="card mb-5 flex flex-wrap items-end gap-3 p-5">
-        <label className="grid flex-1 gap-1.5 font-medium text-ink">Dataset name<input autoFocus required maxLength={80} className="field font-normal" value={name} onChange={e => setName(e.target.value)} /></label>
-        <label className="grid w-48 gap-1.5 font-medium text-ink">Crop<input list="crops" maxLength={60} placeholder="Wheat" className="field font-normal" value={crop} onChange={e => setCrop(e.target.value)} />
+        <label className="grid min-w-56 flex-1 gap-1.5 font-medium text-ink">Dataset name<input autoFocus required maxLength={80} className="field font-normal" value={name} onChange={e => setName(e.target.value)} /></label>
+        <label className="grid w-full gap-1.5 sm:w-48 font-medium text-ink">Crop<input list="crops" maxLength={60} placeholder="Wheat" className="field font-normal" value={crop} onChange={e => setCrop(e.target.value)} />
           <datalist id="crops">{['Wheat', 'Rice', 'Maize', 'Soybean', 'Barley', 'Chickpea', 'Cotton', 'Sunflower'].map(c => <option key={c} value={c} />)}</datalist></label>
         <Button type="submit" variant="primary">Create</Button><Button onClick={() => setName(null)}>Cancel</Button></form>}
       {!data.length && name === null && <Empty title="No datasets yet"><p>Create one and import images, or load nine drawn wheat samples to try the workflow.</p><SampleButton onError={setProblem} /></Empty>}
@@ -64,14 +64,14 @@ function Grid({ items, picked, onPick }: { items: Sample[]; picked?: Set<number>
     for (let k = a; k <= b; k++) if (on) next.add(items[k].id); else next.delete(items[k].id)
     last.current = i; onPick!(next)
   }
-  return <><ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{items.slice(0, limit).map((s, i) => <li key={s.id} className="relative">
+  return <><ul className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">{items.slice(0, limit).map((s, i) => <li key={s.id} className="relative">
     {picked && <button type="button" role="checkbox" aria-checked={picked.has(s.id)} aria-label={`Select ${s.filename}`} onClick={e => toggle(i, e.shiftKey)}
       className={'absolute inset-0 z-[1] rounded-xl border-2 ' + (picked.has(s.id) ? 'border-brand-600 bg-brand-600/15' : 'border-transparent hover:border-gray-300')}>
       <span className={'absolute top-2 left-2 grid size-6 place-items-center rounded border-2 border-white shadow ' + (picked.has(s.id) ? 'bg-brand-600 text-white' : 'bg-white/80')}>{picked.has(s.id) && '✓'}</span></button>}
     <Link tabIndex={picked ? -1 : undefined} to={s.status === 'in_review' ? `/review/${s.id}?dataset=${s.dataset_id}` : `/annotate/${s.id}`} className="card block overflow-hidden transition-shadow hover:shadow-md">
-      <img loading="lazy" src={imageUrl(s.id)} alt="" className="h-32 w-full object-cover" />
-      <div className="p-3"><p className="mb-2 truncate font-medium text-ink" title={s.filename}>{s.filename}{s.lot && <span className="font-normal text-body"> · {s.lot}</span>}</p>
-        <div className="flex items-center justify-between gap-2"><StatusBadge s={s} /><span className="text-xs">{s.score === null ? 'Not started' : `Score ${s.score}`}</span></div></div></Link></li>)}</ul>
+      <img loading="lazy" src={imageUrl(s.id)} alt="" className="h-28 w-full object-cover sm:h-32" />
+      <div className="p-2.5 sm:p-3"><p className="mb-2 truncate font-medium text-ink" title={s.filename}>{s.filename}{s.lot && <span className="font-normal text-body"> · {s.lot}</span>}</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><StatusBadge s={s} /><span className="text-xs">{s.score === null ? 'Not started' : `Score ${s.score}`}</span></div></div></Link></li>)}</ul>
     {items.length > limit && <div className="mt-5 text-center"><p className="mb-2 text-xs">Showing {limit} of {items.length}</p><Button onClick={() => setLimit(limit + STEP)}>Show more</Button></div>}</>
 }
 
@@ -88,7 +88,7 @@ export function DatasetPage() {
   const [progress, setProgress] = useState('')
   const [skipped, setSkipped] = useState<{ filename: string; reason: string }[]>([])
   const [problem, setProblem] = useState('')
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLInputElement>(null), camera = useRef<HTMLInputElement>(null)
   const nav = useNavigate()
   const [picked, setPicked] = useState<Set<number>>()
   const [version, setVersion] = useState(0) // changes when images or lots did
@@ -125,7 +125,7 @@ export function DatasetPage() {
       {reviews > 0 && <LinkButton to={`/review?dataset=${ds.id}`} variant={next ? 'outline' : 'primary'}><ListChecks size={16} /> Review ({reviews})</LinkButton>}
       <Button aria-expanded={classesOpen} onClick={() => setClassesOpen(!classesOpen)}><Tags size={16} /> Seed classes</Button>
       {images.data.length > 0 && <a href={`/api/datasets/${ds.id}/download`} download title="Every photo, labelled copies with a colour key, and spreadsheets"
-        className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2 font-semibold whitespace-nowrap text-gray-700 shadow-xs hover:bg-gray-50"><Download size={16} /> Download dataset</a>}
+        className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2 justify-center font-semibold whitespace-nowrap text-gray-700 shadow-xs hover:bg-gray-50 pointer-coarse:min-h-11"><Download size={16} /> Download dataset</a>}
       {!showImport && <Button onClick={() => setOpen(true)}><Upload size={16} /> Import images</Button>}</>}>
       {problem && <Notice>{problem}</Notice>}
       {skipped.length > 0 && <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900"><b>{skipped.length} file(s) skipped</b>
@@ -137,10 +137,12 @@ export function DatasetPage() {
           <label className="grid gap-1.5 font-medium text-ink">Seed lot (recommended)<input className="field font-normal" maxLength={80} placeholder="LOT-2026-014" value={lot} onChange={e => setLot(e.target.value)} /></label>
           <label className="grid gap-1.5 font-medium text-ink">Source (optional)<input className="field font-normal" maxLength={300} placeholder="Where the images came from" value={source} onChange={e => setSource(e.target.value)} /></label>
           <label className="grid gap-1.5 font-medium text-ink">Licence (optional)<input className="field font-normal" maxLength={120} placeholder="CC BY 4.0" value={licence} onChange={e => setLicence(e.target.value)} /></label></div>
-        <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void upload([...e.dataTransfer.files]) }} className="grid justify-items-center gap-3 rounded-xl border-2 border-dashed border-gray-300 p-8">
+        <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void upload([...e.dataTransfer.files]) }} className="grid justify-items-center gap-3 rounded-xl border-2 border-dashed border-gray-300 p-5 sm:p-8">
           <input ref={input} type="file" multiple hidden accept="image/jpeg,image/png,image/webp" onChange={e => { void upload([...e.target.files ?? []]); e.target.value = '' }} />
-          <Button disabled={!!progress} onClick={() => input.current!.click()}><Upload size={16} /> Choose images</Button>
-          <p role="status">{progress || 'or drop them here. JPEG, PNG or WebP, up to 40 MB each.'}</p></div></section>}
+          <input ref={camera} type="file" hidden accept="image/jpeg" capture="environment" onChange={e => { void upload([...e.target.files ?? []]); e.target.value = '' }} />
+          <div className="flex flex-wrap justify-center gap-2"><Button disabled={!!progress} onClick={() => input.current!.click()}><Upload size={16} /> Choose images</Button>
+            <Button className="!hidden pointer-coarse:!inline-flex" disabled={!!progress} onClick={() => camera.current!.click()}><Camera size={16} /> Take photo</Button></div>
+          <p role="status" className="text-center">{progress || 'or drop them here. JPEG, PNG or WebP, up to 40 MB each.'}</p></div></section>}
       <LotAdvice ds={ds} version={version} onChanged={refresh} />
       <BulkDetect ds={ds} waiting={waiting} onDone={refresh} />
       {images.data.length > 0 && <>

@@ -39,7 +39,7 @@ export default function Export() {
           <IconDisc icon={PackageCheck} /><span className="min-w-48 flex-1"><span className="block font-medium text-ink">{r.dataset} v{r.version}</span>
             <span className="text-xs">{r.counts.images} images, {r.counts.records} records ({Object.entries(r.counts.splits).map(([k, v]) => `${k} ${v.images}`).join(', ')}) · {r.coords === 'absolute' ? 'pixels' : '0–1000'} · {new Date(r.created_at * 1000).toLocaleDateString()}</span></span>
           {r.counts.provisional > 0 && <Badge tone="amber">{r.counts.provisional} provisional</Badge>}
-          <a href={`/api/releases/${r.id}/download`} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3.5 py-2 font-semibold text-gray-700 shadow-xs hover:bg-gray-50"><Download size={16} /> Download</a></li>)}</ul> : <p>No releases yet.</p>}
+          <a href={`/api/releases/${r.id}/download`} className="inline-flex items-center gap-2 rounded-lg pointer-coarse:min-h-11 border border-gray-300 px-3.5 py-2 font-semibold text-gray-700 shadow-xs hover:bg-gray-50"><Download size={16} /> Download</a></li>)}</ul> : <p>No releases yet.</p>}
       </Card>
     </Page>
   )

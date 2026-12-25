@@ -49,7 +49,7 @@ export function BulkDetect({ ds, waiting, onDone }: { ds: Dataset; waiting: numb
       <p role="status">{run ? `${run.done} image${run.done === 1 ? '' : 's'} outlined${run.skipped ? `, ${run.skipped} left for you to draw by hand` : ''}${run.active ? '…' : '. Check each one before submitting.'}`
         : `Draws boxes on the ${waiting} image${waiting === 1 ? '' : 's'} nobody has started. You then only check them and choose the class.`}</p>
       {problem && <p role="alert" className="text-red-700">{problem}</p>}</div>
-    {!run?.active && waiting > 0 && <label className="grid gap-1.5 text-xs font-medium text-ink">Class for every seed<select className="field w-48 font-normal" value={label} onChange={e => setLabel(e.target.value)}>
+    {!run?.active && waiting > 0 && <label className="grid gap-1.5 text-xs font-medium text-ink max-sm:grow">Class for every seed<select className="field font-normal sm:!w-48" value={label} onChange={e => setLabel(e.target.value)}>
       <option value="">Choose later (safest)</option>{ds.classes.map(c => <option key={c.name}>{c.name}</option>)}</select></label>}
     {run?.active ? <Button onClick={() => { stop.current = true }}>Stop</Button> : waiting > 0 && <Button variant="primary" onClick={start}><ScanSearch size={16} /> Outline {waiting}</Button>}
   </section>
@@ -75,8 +75,8 @@ export function SelectionBar({ ds, picked, shown, onPick, onChanged, onClose }: 
     <div className="flex flex-wrap items-center gap-2">
       <b className="mr-1 text-ink" role="status">{ids.length} selected</b>
       <Button onClick={() => onPick(new Set(ids.length === shown.length ? [] : shown.map(s => s.id)))}>{ids.length === shown.length ? 'Select none' : `Select all ${shown.length}`}</Button>
-      <form className="flex gap-2" onSubmit={e => { e.preventDefault(); void act(`/datasets/${ds.id}/lots`, { ids, lot }) }}>
-        <input className="field w-40" aria-label="Seed lot for the selected images" placeholder="Seed lot" maxLength={80} value={lot} onChange={e => setLot(e.target.value)} />
+      <form className="flex min-w-0 gap-2" onSubmit={e => { e.preventDefault(); void act(`/datasets/${ds.id}/lots`, { ids, lot }) }}>
+        <input className="field min-w-0 sm:!w-40" aria-label="Seed lot for the selected images" placeholder="Seed lot" maxLength={80} value={lot} onChange={e => setLot(e.target.value)} />
         <Button type="submit" disabled={busy || !ids.length}>Set lot</Button></form>
       {sure ? <span className="flex flex-wrap items-center gap-2 text-red-700">Delete {ids.length} image{ids.length === 1 ? '' : 's'}{gold > 0 && `, ${gold} of them Gold`}, with all outlines and texts? This cannot be undone.
         <Button variant="danger" disabled={busy} onClick={() => act('/images/delete', { ids })}>{busy ? 'Deleting…' : 'Delete for good'}</Button><Button onClick={() => setSure(false)}>Cancel</Button></span>

@@ -45,21 +45,21 @@ export default function Dashboard() {
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card title="Next up" more="/datasets">
           {next && ds ? <div className="flex flex-1 flex-col">
-            <div className="flex items-start justify-between"><span className="grid size-10 place-items-center rounded-lg border border-line text-ink"><ClipboardList size={18} /></span>
+            <div className="flex items-start justify-between gap-3"><span className="grid size-10 place-items-center rounded-lg border border-line text-ink"><ClipboardList size={18} /></span>
               <LinkButton to={`/annotate/${next.id}`}>{next.status === 'needs_fix' ? 'Fix sample' : 'Continue annotating'}</LinkButton></div>
-            <p className="mt-3 text-xs">{ds.name}</p><p className="mt-1 text-base font-semibold text-ink">{next.filename}</p>
+            <p className="mt-3 text-xs">{ds.name}</p><p className="mt-1 text-base font-semibold text-ink wrap-anywhere">{next.filename}</p>
             <p className="mt-auto pt-8 pb-2 text-xs font-medium text-ink">{ds.counts.gold ?? 0}/{ds.total} Gold</p>
             <Progress label={`${ds.name}: gold`} value={(ds.counts.gold ?? 0) / ds.total} /></div> : <p>Every image is annotated.</p>}
         </Card>
         <Card title="Annotation quality" more="/insights">
-          <div className="flex items-center gap-10"><dl><dt className="text-xs font-medium">Average score</dt><dd className="mt-1 mb-4 text-2xl font-semibold text-ink">{avg ?? '–'}</dd>
+          <div className="flex items-center gap-5 sm:gap-10"><dl><dt className="text-xs font-medium">Average score</dt><dd className="mt-1 mb-4 text-2xl font-semibold text-ink">{avg ?? '–'}</dd>
             <dt className="text-xs font-medium">Failed checks</dt><dd className="mt-1 text-2xl font-semibold text-ink">{started.reduce((a, i) => a + i.fails, 0)}</dd></dl>
             <figure className="mx-auto text-center"><Ring value={gold / all.length} /><figcaption className="mt-1 text-xs">Images that are Gold</figcaption></figure></div>
         </Card>
         <Card title="Recent samples" more="/datasets">
           {recent.length ? <ul className="grid gap-3">{recent.map(s => <li key={s.id}><Link to={s.status === 'in_review' ? `/review/${s.id}` : `/annotate/${s.id}`} className="group flex gap-4">
-            <img src={imageUrl(s.id)} alt="" className="h-20 w-32 rounded-lg object-cover" />
-            <span><span className="block text-base font-semibold text-ink group-hover:underline">{s.filename}</span><span className="mt-1 block">{s.regions} regions, {s.texts} texts</span></span></Link></li>)}</ul> : <p>Nothing annotated yet.</p>}
+            <img src={imageUrl(s.id)} alt="" className="h-20 w-28 shrink-0 rounded-lg object-cover sm:w-32" />
+            <span className="min-w-0"><span className="block text-base font-semibold text-ink wrap-anywhere group-hover:underline">{s.filename}</span><span className="mt-1 block">{s.regions} regions, {s.texts} texts</span></span></Link></li>)}</ul> : <p>Nothing annotated yet.</p>}
         </Card>
         <Card title="Review queue" more="/review">
           {queue.length ? <ul className="divide-y divide-line rounded-xl border border-line">{queue.map(s => <li key={s.id} className="flex flex-wrap items-center gap-3 p-3">

@@ -1,15 +1,20 @@
-import { Component, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Component, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import type { Check, Status } from './api'
 import { ArrowLeft, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react'
+
+export const STACK = 'not ((min-width: 64rem) or ((orientation: landscape) and (max-height: 600px) and (min-width: 35rem)))'
+export function useMedia(query: string) {
+  return useSyncExternalStore(f => { const m = matchMedia(query); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, () => matchMedia(query).matches)
+}
 
 const styles = {
   primary: 'bg-brand-600 text-white border-brand-600 hover:bg-brand-700',
   outline: 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50',
   danger: 'bg-white text-red-700 border-red-300 hover:bg-red-50',
 }
-const base = 'inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 font-semibold shadow-xs transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed '
+const base = 'inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 font-semibold shadow-xs transition-colors whitespace-nowrap pointer-coarse:min-h-11 disabled:opacity-50 disabled:cursor-not-allowed '
 type Variant = keyof typeof styles
 
 export function Button({ variant = 'outline', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
@@ -26,11 +31,11 @@ export function Back({ to = '/', label = 'Dashboard' }: { to?: string; label?: s
 
 export function Page({ title, actions, back = <Back />, children }: { title: ReactNode; actions?: ReactNode; back?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-6xl p-5 lg:p-8">
+    <div className="mx-auto max-w-6xl p-4 sm:p-5 lg:p-8">
       {back && <div className="mb-4">{back}</div>}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl">{title}</h1>
-        <div className="flex flex-wrap gap-2">{actions}</div>
+        <h1 className="min-w-0 text-2xl wrap-anywhere">{title}</h1>
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:grow">{actions}</div>
       </div>
       {children}
     </div>
@@ -39,7 +44,7 @@ export function Page({ title, actions, back = <Back />, children }: { title: Rea
 
 export function Card({ title, more, children, className = '' }: { title: string; more?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={'card flex flex-col p-5 ' + className}>
+    <section className={'card flex min-w-0 flex-col p-4 sm:p-5 ' + className}>
       <div className="mb-4 flex items-center justify-between border-b border-line pb-4">
         <h2 className="text-base">{title}</h2>
         {more && <Link to={more} className="text-xs font-semibold text-brand-700 hover:underline" aria-label={`See more: ${title}`}>See more</Link>}
@@ -79,7 +84,7 @@ export function Progress({ value, label }: { value: number; label: string }) {
 }
 
 export function Notice({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">{children}{action}</div>
+  return <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">{children}{action}</div>
 }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="card grid justify-items-center gap-4 px-6 py-14 text-center"><h2 className="text-base">{title}</h2>{children}</div>
