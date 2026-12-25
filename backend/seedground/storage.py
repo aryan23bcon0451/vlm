@@ -30,8 +30,12 @@ def project():
     return m[1] if m else ""
 
 
-def enabled():
+def has_key():
     return bool(KEY and project())
+
+
+def enabled():
+    return has_key()
 
 
 def object_name(row):
@@ -42,10 +46,10 @@ def object_name(row):
     return f"{clean(row['dataset']) or 'dataset'}-{row['dataset_id']}/{row['id']}{'-' + stem if stem else ''}{row['ext']}"
 
 
-def client(key):
+def client(key, service="storage"):
     # New keys are not tokens, so Supabase wants them in "apikey" only. Older service_role keys need both headers.
     headers = {"apikey": key} if key.startswith("sb_") else {"apikey": key, "Authorization": f"Bearer {key}"}
-    return httpx.Client(base_url=f"https://{project()}.supabase.co/storage/v1", headers=headers, timeout=60)
+    return httpx.Client(base_url=f"https://{project()}.supabase.co/{service}/v1", headers=headers, timeout=60 if service == "storage" else 15)
 
 
 def _check(res):

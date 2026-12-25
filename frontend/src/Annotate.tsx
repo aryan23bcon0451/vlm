@@ -69,7 +69,7 @@ function Editor({ initial, reload }: { initial: Detail; reload: () => void }) {
       } catch (e) {
         dirty.current = true
         // Keep trying while the connection is down.
-        if (alive.current && e instanceof ApiError && (e.status === 0 || e.status === 503)) timer.current = window.setTimeout(flush, 5000)
+        if (alive.current && e instanceof ApiError && ([0, 401, 503].includes(e.status))) timer.current = window.setTimeout(flush, 5000)
         if (alive.current) { setSaveState('error'); setError(errorText(e)); setConflict(e instanceof ApiError && e.status === 409) }
         return false
       } finally { running.current = null }

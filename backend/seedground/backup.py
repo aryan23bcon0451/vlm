@@ -11,7 +11,7 @@ import time
 
 from . import db
 
-TABLES = ("datasets", "images", "events", "releases", "settings")  # parents first
+TABLES = ("datasets", "images", "events", "releases", "settings", "members")  # parents first. Sessions are left out on purpose.
 KEEP_DAYS = 14
 EVERY_SECONDS = 6 * 3600
 
@@ -85,7 +85,7 @@ def main():
     with db.connect() as con:
         if con.execute("SELECT 1 FROM datasets").fetchone():
             sys.exit("The database already has data, so nothing was restored.")
-        insert(con, {t: tables[t] for t in TABLES})
+        insert(con, {t: tables.get(t, []) for t in TABLES})
     print("Restored.")
 
 

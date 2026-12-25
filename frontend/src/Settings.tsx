@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, errorText, getName, setName, useApi } from './api'
+import { api, errorText, getName, isAdmin, session, setName, useApi } from './api'
+import { Account, Members } from './Auth'
 import { Button, Card, Notice, Page, State } from './ui'
 
 type Health = { database: string; photo_copies: boolean; photos_waiting: number; last_backup: number | null }
@@ -32,15 +33,16 @@ export default function Settings() {
     <Page title="Settings">
       {problem && <Notice>{problem}</Notice>}
       <Status />
+      {session.login ? <><Account />{isAdmin() && <Members />}</> :
       <Card title="Your name" className="mb-5"><form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setName(name.trim()); setSaved('name') }}>
         <label className="grid flex-1 gap-1.5 font-medium text-ink">Recorded on everything you annotate or review<input required pattern=".*\S.*" maxLength={60} className="field font-normal" value={name} onChange={e => { set(e.target.value); setSaved('') }} /></label>
-        <Button type="submit" variant="primary">Save name</Button><span role="status" className="text-green-700">{saved === 'name' && 'Saved'}</span></form></Card>
-      <Card title="Quality checks"><form onSubmit={async e => {
+        <Button type="submit" variant="primary">Save name</Button><span role="status" className="text-green-700">{saved === 'name' && 'Saved'}</span></form></Card>}
+      {isAdmin() && <Card title="Quality checks"><form onSubmit={async e => {
         e.preventDefault(); setProblem('')
         try { await api('/settings', 'PUT', Object.fromEntries(Object.entries(form).map(([k, v]) => [k, Number(v)]))); setSaved('checks') } catch (e) { setProblem(errorText(e)) }
       }}><div className="mb-5 grid gap-5 md:grid-cols-2">{FIELDS.map(([k, label, hint, min, max, step]) => <label key={k} className="grid gap-1.5 font-medium text-ink">{label}
         <input required type="number" min={min} max={max} step={step === 1 ? (k === 'min_blur' ? 'any' : 1) : 'any'} className="field font-normal" value={form[k]} onChange={e => { setForm({ ...form, [k]: e.target.value }); setSaved('') }} /><span className="text-xs font-normal text-body">{hint}</span></label>)}</div>
-        <Button type="submit" variant="primary">Save checks</Button> <span role="status" className="ml-2 text-green-700">{saved === 'checks' && 'Saved'}</span></form></Card>
+        <Button type="submit" variant="primary">Save checks</Button> <span role="status" className="ml-2 text-green-700">{saved === 'checks' && 'Saved'}</span></form></Card>}
     </Page>
   )
 }

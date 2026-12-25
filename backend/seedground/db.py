@@ -71,6 +71,15 @@ CREATE TABLE IF NOT EXISTS releases(
   UNIQUE(dataset_id, version));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS trash(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS members(
+  user_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS access_requests(
+  user_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE, created_at REAL NOT NULL,
+  approved BOOLEAN NOT NULL DEFAULT FALSE);
+CREATE TABLE IF NOT EXISTS sessions(
+  token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES members(user_id) ON DELETE CASCADE,
+  expires REAL NOT NULL);
 """
 
 
@@ -121,6 +130,7 @@ def init():
             raw.execute(f"CREATE SCHEMA IF NOT EXISTS {postgres.SCHEMA_NAME}")
             raw.execute(f"SET LOCAL search_path TO {postgres.SCHEMA_NAME}")
             raw.execute(postgres.schema_sql(SCHEMA))
+            raw.execute("ALTER TABLE access_requests ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT FALSE")
         return
     con = sqlite3.connect(DATA / "seedground.db")
     con.executescript(SCHEMA)

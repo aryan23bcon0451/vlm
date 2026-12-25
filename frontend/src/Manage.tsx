@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ScanSearch, Split, Trash2 } from 'lucide-react'
-import { api, errorText, useApi, type Dataset, type Sample, type Splits } from './api'
+import { api, errorText, isAdmin, useApi, type Dataset, type Sample, type Splits } from './api'
 import { Button, Notice } from './ui'
 
 /** Warns while a training export could not hold any validation or test images, and offers the fix when file names give one. */
@@ -80,7 +80,7 @@ export function SelectionBar({ ds, picked, shown, onPick, onChanged, onClose }: 
         <Button type="submit" disabled={busy || !ids.length}>Set lot</Button></form>
       {sure ? <span className="flex flex-wrap items-center gap-2 text-red-700">Delete {ids.length} image{ids.length === 1 ? '' : 's'}{gold > 0 && `, ${gold} of them Gold`}, with all outlines and texts? This cannot be undone.
         <Button variant="danger" disabled={busy} onClick={() => act('/images/delete', { ids })}>{busy ? 'Deleting…' : 'Delete for good'}</Button><Button onClick={() => setSure(false)}>Cancel</Button></span>
-        : <Button variant="danger" disabled={!ids.length} onClick={() => setSure(true)}><Trash2 size={16} /> Delete</Button>}
+        : isAdmin() && <Button variant="danger" disabled={!ids.length} onClick={() => setSure(true)}><Trash2 size={16} /> Delete</Button>}
       <Button className="ml-auto" onClick={onClose}>Done</Button>
     </div>
   </div>
@@ -91,6 +91,7 @@ export function DeleteDataset({ ds, onDeleted }: { ds: Dataset; onDeleted: () =>
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  if (!isAdmin()) return null
   if (!open) return <div className="mt-10 border-t border-line pt-5"><Button variant="danger" onClick={() => setOpen(true)}><Trash2 size={16} /> Delete dataset</Button></div>
   return <form className="card mt-10 grid gap-3 border-red-200 p-5" onSubmit={async e => {
     e.preventDefault(); setBusy(true); setProblem('')

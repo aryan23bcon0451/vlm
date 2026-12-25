@@ -35,6 +35,11 @@ export type Release = {
   counts: { images: number; records: number; provisional: number; splits: Record<string, { images: number; records: number }> }
 }
 
+export type User = { user_id: string; email: string; name: string; role: 'admin' | 'member' }
+/** Filled in by Gate before any page is shown. */
+export const session: { login: boolean; user: User | null } = { login: false, user: null }
+export const isAdmin = () => !session.login || session.user?.role === 'admin'
+
 export const getName = () => localStorage.getItem('seedground.name') || 'You'
 export const setName = (n: string) => { localStorage.setItem('seedground.name', n); dispatchEvent(new Event('name')) }
 
@@ -53,6 +58,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     throw new ApiError('Cannot reach the SeedGround server. Is it still running?', 0)
   }
   if (!res.ok) {
+    if (res.status === 401) dispatchEvent(new Event('signed-out'))
     const detail = await res.json().then(j => j.detail, () => null)
     const text = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map(d => d.msg).join('; ') : `Request failed (${res.status})`
     throw new ApiError(text, res.status)

@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from urllib.parse import unquote
 
 import numpy as np
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, FiniteFloat, model_validator
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import backup, bundle, db, export, sample, storage
+from . import auth, backup, bundle, db, export, sample, storage
 from .classes import DEFAULT_CLASSES
 from .detect import detect_seeds
 from .quality import bounds, image_metrics, norm, run_checks, score
@@ -44,8 +44,10 @@ async def lifespan(_):
     storage.stop()
 
 
-app = FastAPI(title="SeedGround", lifespan=lifespan)
-# There is no login, so only answer requests addressed to this computer.
+app = FastAPI(title="SeedGround", lifespan=lifespan, dependencies=[Depends(auth.guard)], docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(auth.public)
+app.include_router(auth.router)
+# It runs without HTTPS, so only answer requests addressed to this computer.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
@@ -65,7 +67,9 @@ async def unexpected(_, e):
 
 
 # A custom header also stops other websites from posting to this API through the browser.
-def get_actor(x_actor: Annotated[str, Header(min_length=1, max_length=600)]) -> str:
+def get_actor(request: Request, x_actor: Annotated[str, Header(min_length=1, max_length=600)]) -> str:
+    if request.state.user:  # signed in: the name cannot be chosen by the browser
+        return request.state.user["name"]
     name = unquote(x_actor).strip()[:60]  # percent-encoded because headers cannot carry non-Latin text
     if not name:
         raise HTTPException(422, "Set your name in Settings first")
@@ -487,7 +491,7 @@ def forget_files(rows):
     storage.wake()
 
 
-@app.post("/api/images/delete")
+@app.post("/api/images/delete", dependencies=[Depends(auth.admin)])
 def delete_images(body: IdsBody, actor: Actor):
     with db.connect() as con:
         [rows] = con.many([(f"SELECT i.id, i.ext, i.filename, i.dataset_id, d.name AS dataset FROM images i JOIN datasets d ON d.id=i.dataset_id"
@@ -498,7 +502,7 @@ def delete_images(body: IdsBody, actor: Actor):
     return {"deleted": len(rows)}
 
 
-@app.post("/api/datasets/{dataset_id}/delete")
+@app.post("/api/datasets/{dataset_id}/delete", dependencies=[Depends(auth.admin)])
 def delete_dataset(dataset_id: int, body: NameBody, actor: Actor):
     """The name must be repeated, so a wrong id cannot delete anything."""
     with db.connect() as con:
@@ -712,7 +716,7 @@ def read_settings():
     return db.merge_settings(db.read(db.SETTINGS)[0])
 
 
-@app.put("/api/settings")
+@app.put("/api/settings", dependencies=[Depends(auth.admin)])
 def write_settings(body: SettingsBody, actor: Actor):
     with db.connect() as con:
         return db.merge_settings(con.finish([

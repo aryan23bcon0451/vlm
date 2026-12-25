@@ -6,7 +6,7 @@ import psycopg
 from psycopg_pool import ConnectionPool
 
 SCHEMA_NAME = "seedground"  # not exposed by Supabase's web API, unlike "public"
-TABLES = ("datasets", "images", "events", "releases", "settings", "trash")
+TABLES = ("datasets", "images", "events", "releases", "settings", "trash", "members", "access_requests", "sessions")
 _LOCK = 724017  # any constant: serialises writers, like SQLite's BEGIN IMMEDIATE
 
 

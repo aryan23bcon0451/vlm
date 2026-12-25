@@ -53,7 +53,15 @@ such as `@` or `#`, percent-encode them (`%40`, `%23`).
 ## Data and limits
 
 - Everything is stored in `data/`. Set `SEEDGROUND_DATA` to use another folder.
-- There is no login. The server only accepts connections from this computer, and names are not verified.
+- The server only accepts connections from this computer. Without Supabase there is no login, and names are not verified.
+
+## Sign-in
+
+When `.env` holds both a Supabase database and `SEEDGROUND_STORAGE_KEY`, SeedGround requires a login. The first visit creates the
+administrator. Other people choose **Request access** and cannot sign in until an administrator approves them under **Settings**.
+They can also be approved in Supabase: Table Editor, schema `seedground`, table `access_requests`, set `approved` to TRUE (role: member). Supabase Auth stores the accounts and checks passwords; the `members` table
+decides who may use SeedGround, so remove people in SeedGround and not only in Supabase. Sessions last 7 days.
+Locked out: run `reset-password.cmd`. Keep public sign-up switched off in Supabase.
 
 ## Fast annotation
 
