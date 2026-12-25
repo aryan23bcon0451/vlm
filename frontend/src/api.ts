@@ -52,10 +52,16 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   const form = body instanceof FormData
   if (body && !form) headers['Content-Type'] = 'application/json'
   let res: Response
-  try {
-    res = await fetch('/api' + path, { method, headers, body: form ? body : body ? JSON.stringify(body) : undefined })
-  } catch {
-    throw new ApiError('Cannot reach the SeedGround server. Is it still running?', 0)
+  for (let tries = 0; ; tries++) {
+    try {
+      res = await fetch('/api' + path, { method, headers, body: form ? body : body ? JSON.stringify(body) : undefined })
+    } catch {
+      throw new ApiError('Cannot reach the SeedGround server. Is it still running?', 0)
+    }
+    // A free server that was asleep answers with a waiting page instead of data for about a minute.
+    if (res.headers.get('content-type')?.includes('json')) break
+    if (method !== 'GET' || tries >= 20) throw new ApiError('The server is starting. Try again in a minute.', 503)
+    await new Promise(r => setTimeout(r, 5000))
   }
   if (!res.ok) {
     if (res.status === 401) dispatchEvent(new Event('signed-out'))

@@ -28,6 +28,8 @@ function Shell() {
   const nav = useNavigate(), { pathname } = useLocation()
   const [name, setName] = useState(getName())
   const waiting = useWaiting()
+  // A free server sleeps after 15 minutes without requests, which would interrupt somebody who is annotating.
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) fetch('/healthz').catch(() => {}) }, 600_000); return () => clearInterval(t) }, [])
   useEffect(() => { const f = () => setName(getName()); addEventListener('name', f); return () => removeEventListener('name', f) }, [])
   return (
     <div className="flex min-h-screen">

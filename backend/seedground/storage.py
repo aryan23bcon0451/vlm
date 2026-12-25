@@ -1,4 +1,5 @@
 """Copies photos to a private Supabase Storage bucket in the background. The app itself keeps using the files in data/.
+On a server without a disk this bucket is the only lasting place, so there the app waits for the copy.
 
 Run from the backend folder to add or change the key:  python -m seedground.storage
 """
@@ -6,18 +7,20 @@ import os
 import re
 import sys
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from getpass import getpass
 from urllib.parse import quote
 
 import httpx
 
-from . import db
+from . import db, hosting
 
 BUCKET = "seedground"
 KEY = os.environ.get("SEEDGROUND_STORAGE_KEY", "")
 TYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 RETRY_SECONDS = 60
+MAX_EXPORT = 50 * 1000 * 1000  # largest file Supabase's free plan stores
 
 
 class StorageError(Exception):
@@ -77,9 +80,9 @@ def missing():
     return [r for r in rows if object_name(r) not in have]
 
 
-def sync(key, progress=lambda done, total: None):
-    """Copies every missing photo and returns how many were copied."""
-    rows = [r for r in missing() if db.image_path(r).exists()]
+def sync(key, progress=lambda done, total: None, only=None):
+    """Copies every missing photo, or only the given ids, and returns how many were copied."""
+    rows = [r for r in missing() if (only is None or r["id"] in only) and db.image_path(r).exists()]
     if not rows:
         return 0
     with client(key) as c:
@@ -102,17 +105,19 @@ def sync(key, progress=lambda done, total: None):
 
 def restore(key, rows):
     """Downloads photos that are missing on this computer, for example after moving to a new one."""
-    n = 0
-    with client(key) as c:
-        for r in rows:
-            path = db.image_path(r)
-            res = c.get(f"/object/{BUCKET}/{quote(object_name(r))}")
-            if res.is_success:
-                tmp = path.with_suffix(".part")
-                tmp.write_bytes(res.content)
-                tmp.replace(path)
-                n += 1
-    return n
+    def fetch(r):
+        path = db.image_path(r)
+        if path.exists():
+            return 0
+        res = c.get(f"/object/{BUCKET}/{quote(object_name(r))}")
+        if not res.is_success:
+            return 0
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.part")  # two requests may fetch the same photo
+        tmp.write_bytes(res.content)
+        tmp.replace(path)
+        return 1
+    with client(key) as c, ThreadPoolExecutor(4) as threads:
+        return sum(threads.map(fetch, rows))
 
 
 def absent():
@@ -121,9 +126,43 @@ def absent():
     return [r for r in rows if not db.image_path(r).exists()]
 
 
-def trash(rows):
+def ensure(rows):
+    """Fetches the photos of these rows that were uploaded somewhere else, before their files are used."""
+    lost = {r["id"] for r in rows if not db.image_path(r).exists()}
+    if lost and enabled():
+        [found] = db.read((PHOTOS[0].replace("ORDER", f"WHERE i.id IN ({','.join('?' * len(lost))}) ORDER"), tuple(lost)))
+        restore(KEY, found)
+
+
+def export_name(release_id):
+    return f"exports/{release_id}.zip"
+
+
+def save_export(release_id, path):
+    """Returns False if the file is too large to be kept."""
+    if path.stat().st_size > MAX_EXPORT:
+        return False
+    with client(KEY) as c:
+        make_bucket(c)
+        _check(c.post(f"/object/{BUCKET}/{export_name(release_id)}", content=path.read_bytes(),
+                      headers={"Content-Type": "application/zip", "x-upsert": "true"}))
+    return True
+
+
+def fetch_export(release_id, path):
+    with client(KEY) as c:
+        res = c.get(f"/object/{BUCKET}/{export_name(release_id)}")
+    if res.is_success:
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.part")
+        tmp.write_bytes(res.content)
+        tmp.replace(path)
+    return res.is_success
+
+
+def trash(rows, releases=()):
     """Queries that remember which copies to delete, so an interrupted connection cannot leave them behind."""
-    return [("INSERT INTO trash(name) VALUES(?) ON CONFLICT(name) DO NOTHING", (object_name(r),)) for r in rows] if enabled() else []
+    names = [*map(object_name, rows), *(export_name(r["id"]) for r in releases)]
+    return [("INSERT INTO trash(name) VALUES(?) ON CONFLICT(name) DO NOTHING", (n,)) for n in names] if enabled() else []
 
 
 def empty_trash(key):
@@ -156,7 +195,7 @@ def _run():
             n = sync(KEY)
             if n:
                 print(f"Copied {n} photo(s) to Supabase Storage.", flush=True)
-            n = restore(KEY, absent())
+            n = 0 if hosting.TEMPORARY else restore(KEY, absent())  # there, each photo is fetched when it is opened
             if n:
                 print(f"Restored {n} photo(s) from Supabase Storage.", flush=True)
             n = empty_trash(KEY)  # after copying, so a photo deleted meanwhile is removed too

@@ -285,7 +285,7 @@ def test_survives_dropped_connections_and_batches_trips(api, monkeypatch):
     api.post("/api/datasets", json={"name": "A"}, headers=ME)
     import psycopg
     with psycopg.connect(db.URL, autocommit=True) as admin:
-        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND backend_type='client backend'")
+        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND backend_type='client backend' AND datname=current_database()")
     assert api.get("/api/datasets").status_code == 200
     _, r = upload(api, png(), name="B")
     trips = []

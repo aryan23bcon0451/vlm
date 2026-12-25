@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from urllib.parse import unquote
 
 import numpy as np
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, FiniteFloat, model_validator
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import auth, backup, bundle, db, export, sample, storage
+from . import auth, backup, bundle, db, export, hosting, sample, storage
 from .classes import DEFAULT_CLASSES
 from .detect import detect_seeds
 from .quality import bounds, image_metrics, norm, run_checks, score
@@ -33,12 +33,14 @@ EDITABLE = ("todo", "needs_fix")
 @asynccontextmanager
 async def lifespan(_):
     try:
+        hosting.check(auth.enabled())
         db.init()
     except RuntimeError as e:
         print(f"\nSeedGround could not start.\n{e}\n", flush=True)
         raise
     storage.start()
-    backup.start()
+    if not hosting.TEMPORARY:
+        backup.start()
     yield
     backup.stop()
     storage.stop()
@@ -47,10 +49,9 @@ async def lifespan(_):
 app = FastAPI(title="SeedGround", lifespan=lifespan, dependencies=[Depends(auth.guard)], docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(auth.public)
 app.include_router(auth.router)
-# It runs without HTTPS, so only answer requests addressed to this computer.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
-
-
+# Only answer requests addressed to this computer, or to the web address it is hosted at.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver", *hosting.HOSTS])
+app.add_middleware(hosting.Outer)
 
 async def offline(_, e):
     print(f"Database not reachable: {e}", flush=True)
@@ -262,6 +263,22 @@ def store_images(con, dataset_id, photos, source, licence, actor):
     return ids
 
 
+def keep_photos(ids):
+    """Copies new photos to Supabase: in the background, or before answering if the files here do not last."""
+    if not hosting.TEMPORARY:
+        return storage.wake()
+    try:
+        storage.sync(storage.KEY, only=set(ids))
+    except Exception as e:
+        print(f"Import undone, because the photos could not be stored: {e}", flush=True)
+        rows = db.read((f"SELECT i.id, i.ext, i.filename, i.dataset_id, d.name AS dataset FROM images i JOIN datasets d ON d.id=i.dataset_id"
+                        f" WHERE i.id IN ({marks(ids)})", ids))[0]
+        with db.connect() as con:
+            con.finish([*storage.trash(rows), (f"DELETE FROM images WHERE id IN ({marks(ids)})", ids)])
+        forget_files(rows)
+        raise HTTPException(503, "These photos could not be stored in Supabase, so they were not added. Try again.") from None
+
+
 @app.get("/api/datasets")
 def list_datasets():
     rows, tallies = db.read(("SELECT * FROM datasets ORDER BY created_at DESC, id DESC", ()),
@@ -311,6 +328,7 @@ def download_dataset(dataset_id: int):
     ds = first(found, "Dataset")
     if not rows:
         raise HTTPException(422, "This dataset has no images yet")
+    storage.ensure(rows)
     folder = db.DATA / "downloads"
     folder.mkdir(exist_ok=True)
     for old in folder.glob("*.zip"):  # left behind if a download was cancelled
@@ -345,7 +363,7 @@ def upload(dataset_id: int, actor: Actor, files: list[UploadFile] = File(...),
         except ValueError as e:
             return str(e)
 
-    with ThreadPoolExecutor(4) as threads:
+    with ThreadPoolExecutor(hosting.THREADS) as threads:
         loaded = list(threads.map(load, files))
         digests = [digest for _, digest in loaded]
         found, copies = db.read(("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)),
@@ -358,7 +376,8 @@ def upload(dataset_id: int, actor: Actor, files: list[UploadFile] = File(...),
     if photos:
         with db.connect() as con:
             ids = store_images(con, dataset_id, photos, source.strip(), licence.strip(), actor)
-        storage.wake()
+        if any(i is not None for i in ids):
+            keep_photos([i for i in ids if i is not None])
     left = iter(ids)
     reasons = [r if isinstance(r, str) else "already in this dataset" if next(left) is None else "" for r in results]
     return {"added": [i for i in ids if i is not None],
@@ -383,7 +402,7 @@ def load_sample(actor: Actor):
                       "One healthy seed is missing from “healthy seeds”" if status == "needs_fix" else "", i)),
                     db.log(i, "Sample data", f"loaded as {status}")]
         con.finish(queries)
-    storage.wake()
+    keep_photos([r["id"] for r in db.read(("SELECT id FROM images WHERE dataset_id=?", (ds,)))[0]])
     return {"id": ds}
 
 
@@ -439,10 +458,11 @@ def image_file(image_id: int):
     if not path:
         if not storage.enabled():
             raise HTTPException(404, "Image file is missing from the data folder")
-        rows = [r for r in storage.absent() if r["id"] == image_id]
-        if not rows or not storage.restore(storage.KEY, rows):
-            raise HTTPException(404, "Image file is missing from this computer and from Supabase Storage")
-        path = db.image_path(rows[0])
+        storage.ensure(db.read(("SELECT id, ext FROM images WHERE id=?", (image_id,)))[0])
+        # Looked up again, because the background copy may have fetched it meanwhile.
+        path = next((p for p in (db.DATA / "images" / f"{image_id}{ext}" for ext in FORMATS.values()) if p.exists()), None)
+        if not path:
+            raise HTTPException(404, "Image file is missing here and from Supabase Storage")
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
@@ -454,6 +474,7 @@ def detect(image_id: int, actor: Actor):
     if row["status"] not in EDITABLE:
         raise HTTPException(409, "Reopen this sample before editing it")
     min_side, path = db.merge_settings(saved)["min_box_side"], db.image_path(row)
+    storage.ensure([row])
     if not path.exists():
         raise HTTPException(404, "Image file is missing from the data folder")
     with Image.open(path) as img:
@@ -512,7 +533,7 @@ def delete_dataset(dataset_id: int, body: NameBody, actor: Actor):
             ("SELECT id FROM releases WHERE dataset_id=?", (dataset_id,))])
         if first(found, "Dataset")["name"] != body.name:
             raise HTTPException(422, "The name does not match")
-        con.finish([*storage.trash(rows), ("DELETE FROM datasets WHERE id=?", (dataset_id,))])
+        con.finish([*storage.trash(rows, releases), ("DELETE FROM datasets WHERE id=?", (dataset_id,))])
     forget_files(rows)
     for r in releases:
         (db.DATA / "releases" / f"{r['id']}.zip").unlink(missing_ok=True)
@@ -563,6 +584,8 @@ def detect_many(dataset_id: int, body: BulkDetectBody, actor: Actor):
     first(found, "Dataset")
     min_side = db.merge_settings(saved)["min_box_side"]
 
+    storage.ensure(rows)
+
     def run(r):
         ann = json.loads(r["annotation"])
         if ann["regions"] or ann["texts"]:
@@ -572,7 +595,7 @@ def detect_many(dataset_id: int, body: BulkDetectBody, actor: Actor):
                 return detect_seeds(np.asarray(img.convert("RGB")), min_side)
         except (ValueError, OSError):
             return []
-    with ThreadPoolExecutor(4) as threads:
+    with ThreadPoolExecutor(hosting.THREADS) as threads:
         results = [(r, boxes) for r, boxes in zip(rows, threads.map(run, rows)) if boxes is not None]
     done = [(r, boxes) for r, boxes in results if boxes]
     queries = []
@@ -593,7 +616,7 @@ def detect_many(dataset_id: int, body: BulkDetectBody, actor: Actor):
 def health():
     db.read(("SELECT 1", ()))
     return {"database": "Supabase" if storage.project() else "Postgres" if db.URL else "This computer",
-            "photo_copies": storage.enabled(), "photos_waiting": len(storage.missing()) if storage.enabled() else 0, "last_backup": backup.latest()}
+            "photo_copies": storage.enabled(), "photos_waiting": len(storage.missing()) if storage.enabled() else 0, "last_backup": backup.latest(), "backups": not hosting.TEMPORARY}
 
 
 def check_revision(row, revision):
@@ -679,7 +702,9 @@ def list_releases():
 
 
 @app.post("/api/releases")
-def create_release(body: ReleaseBody, actor: Actor):
+def create_release(body: ReleaseBody, actor: Actor, later: BackgroundTasks):
+    # Before the transaction: fetching photos can take a while and reads the database itself.
+    storage.ensure(db.read(("SELECT id, ext FROM images WHERE dataset_id=? AND status='gold'", (body.dataset_id,)))[0])
     with db.connect() as con:
         found, saved, peers, [[version]] = con.many([
             ("SELECT * FROM datasets WHERE id=?", (body.dataset_id,)), db.SETTINGS,
@@ -696,9 +721,24 @@ def create_release(body: ReleaseBody, actor: Actor):
             raise HTTPException(422, f"{len(stale)} Gold sample(s) fail the current checks: {', '.join(stale[:3])}. Reopen and fix them first.")
         rid = con.execute("INSERT INTO releases(dataset_id,version,coords,counts,created_at) VALUES(?,?,?,'{}',?) RETURNING id",
                           (ds["id"], version, body.coords, time.time())).fetchone()[0]
-        counts = export.build(db.DATA / "releases" / f"{rid}.zip", ds, version, gold, body.coords, settings, time.strftime("%Y-%m-%d"))
+        path = db.DATA / "releases" / f"{rid}.zip"
+        counts = export.build(path, ds, version, gold, body.coords, settings, time.strftime("%Y-%m-%d"))
+        if hosting.TEMPORARY:
+            keep_export(rid, path)  # an error here undoes the release
         con.finish([("UPDATE releases SET counts=? WHERE id=?", (json.dumps(counts), rid))])
+        if storage.enabled() and not hosting.TEMPORARY:
+            later.add_task(keep_export, rid, path)
         return {"id": rid, "version": version, "counts": counts}
+
+
+def keep_export(release_id, path):
+    try:
+        if not storage.save_export(release_id, path):
+            print("This export is too large to keep in Supabase Storage. Download it now.", flush=True)
+    except Exception as e:
+        print(f"Export not copied to Supabase Storage: {e}", flush=True)
+        if hosting.TEMPORARY:
+            raise HTTPException(503, "The export could not be stored in Supabase, so it was not created. Try again.") from None
 
 
 @app.get("/api/releases/{release_id}/download")
@@ -706,8 +746,8 @@ def download(release_id: int):
     [rows] = db.read(("SELECT r.version, d.name FROM releases r JOIN datasets d ON d.id=r.dataset_id WHERE r.id=?", (release_id,)))
     r = first(rows, "Release")
     path = db.DATA / "releases" / f"{release_id}.zip"
-    if not path.exists():
-        raise HTTPException(404, "Release not found")
+    if not path.exists() and not (storage.enabled() and storage.fetch_export(release_id, path)):
+        raise HTTPException(404, "This export file is no longer stored. Export the dataset again.")
     return FileResponse(path, media_type="application/zip", filename=f"{r['name']} v{r['version']}.zip")
 
 

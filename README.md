@@ -53,7 +53,7 @@ such as `@` or `#`, percent-encode them (`%40`, `%23`).
 ## Data and limits
 
 - Everything is stored in `data/`. Set `SEEDGROUND_DATA` to use another folder.
-- The server only accepts connections from this computer. Without Supabase there is no login, and names are not verified.
+- On your own computer, the server only accepts connections from that computer. Without Supabase there is no login, and names are not verified.
 
 ## Sign-in
 
@@ -62,6 +62,17 @@ administrator. Other people choose **Request access** and cannot sign in until a
 They can also be approved in Supabase: Table Editor, schema `seedground`, table `access_requests`, set `approved` to TRUE (role: member). Supabase Auth stores the accounts and checks passwords; the `members` table
 decides who may use SeedGround, so remove people in SeedGround and not only in Supabase. Sessions last 7 days.
 Locked out: run `reset-password.cmd`. Keep public sign-up switched off in Supabase.
+
+## Running it online (Render)
+
+`render.yaml` and `Dockerfile` describe the service. In Render: New > Blueprint, choose the repository, and enter
+- `SEEDGROUND_DB_URL`: Supabase > Connect > **Session pooler** address with the database password filled in (the direct address needs IPv6);
+- `SEEDGROUND_STORAGE_KEY`: a Supabase secret key.
+
+Create the administrator on your own computer first; online this is refused. Without both values the app refuses to start.
+The free plan has no lasting disk and sleeps after 15 minutes without visitors, so there every photo and export (up to 50 MB) is stored in
+Supabase before the app reports success. Dated backups are only made on your own computer: open SeedGround there once a week.
+For your own domain set `SEEDGROUND_HOST`. Every push to `main` deploys again, with a few seconds of downtime.
 
 ## Fast annotation
 

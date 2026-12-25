@@ -17,12 +17,13 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import db, storage
+from . import db, hosting, storage
 
 COOKIE = "seedground_session"
 DAYS = 7
 CACHE_SECONDS = 60  # how long a request may rely on an earlier look at the database
-TRIES, TRY_SECONDS = 8, 15 * 60
+TRIES, TRY_SECONDS = 8, 15 * 60  # wrong passwords for one account from one address
+TRIES_WIDE = 40  # for one account from anywhere, or from one address for any account
 MAX_REQUESTS = 50  # waiting at the same time
 
 
@@ -116,8 +117,8 @@ def open_session(response, user_id):
     with db.connect() as con:
         con.finish([("DELETE FROM sessions WHERE expires<?", (time.time(),)),
                     ("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", (_hash(token), user_id, time.time() + DAYS * 86400))])
-    # Not marked "secure" because the app runs on http://localhost. Behind HTTPS it must be.
-    response.set_cookie(COOKIE, token, max_age=DAYS * 86400, httponly=True, samesite="strict", path="/")
+    # On the user's own computer the app has no HTTPS, so there the cookie cannot be marked "secure".
+    response.set_cookie(COOKIE, token, max_age=DAYS * 86400, httponly=True, samesite="strict", secure=hosting.ONLINE, path="/")
 
 
 def guard(request: Request):
@@ -212,35 +213,43 @@ def admit():
 _failures = {}
 
 
-def _limit(email):
-    """Slows down password guessing for one account."""
-    now = time.time()
+def _slow_down(limits, message):
+    """Refuses when any (key, limit) was counted that often in the last 15 minutes."""
+    since = time.time() - TRY_SECONDS
     with _lock:
-        recent = _failures[email] = [t for t in _failures.get(email, []) if t > now - TRY_SECONDS]
-        if len(recent) >= TRIES:
-            raise HTTPException(429, "Too many wrong passwords. Wait 15 minutes and try again.")
+        for key in [k for k, times in _failures.items() if times[-1] < since]:
+            del _failures[key]
+        if any(sum(t > since for t in _failures.get(key, [])) >= limit for key, limit in limits):
+            raise HTTPException(429, message)
 
 
-def verify(email, password):
-    _limit(email)
+def _count(limits):
+    with _lock:
+        for key, _ in limits:
+            _failures.setdefault(key, []).append(time.time())
+
+
+def verify(email, password, request):
+    ip = hosting.client_ip(request)
+    limits = [((email, ip), TRIES), (("account", email), TRIES_WIDE), (("address", ip), TRIES_WIDE)]
+    _slow_down(limits, "Too many wrong passwords. Wait 15 minutes and try again.")
     user_id = check_password(email, password)
-    with _lock:
-        if user_id:
-            _failures.pop(email, None)
-        else:
-            _failures.setdefault(email, []).append(time.time())
+    if not user_id:
+        _count(limits)
     return user_id
 
 
 @router.post("/setup")
-def setup(body: AccountBody, response: Response):
+def setup(body: AccountBody, request: Request, response: Response):
     """Creates the first administrator. Refused as soon as anybody is a member."""
     if not enabled():
         raise HTTPException(404, "Not found")
+    if hosting.ONLINE:  # a stranger could be faster than the owner
+        raise HTTPException(403, "Create the administrator on your own computer first, then sign in here.")
     if db.read(("SELECT 1 FROM members LIMIT 1", ()))[0]:
         raise HTTPException(409, "SeedGround already has an administrator. Sign in instead.")
     email = body.email.strip().lower()
-    user_id = create_account(email, body.password) or verify(email, body.password)
+    user_id = create_account(email, body.password) or verify(email, body.password, request)
     if not user_id:
         raise HTTPException(422, "This email already has a Supabase account with another password. Enter that password.")
     with db.connect() as con:
@@ -252,10 +261,10 @@ def setup(body: AccountBody, response: Response):
 
 
 @router.post("/login")
-def login(body: LoginBody, response: Response):
+def login(body: LoginBody, request: Request, response: Response):
     if not enabled():
         raise HTTPException(404, "Not found")
-    user_id = verify(body.email.strip().lower(), body.password)
+    user_id = verify(body.email.strip().lower(), body.password, request)
     look = ("SELECT 1 FROM members WHERE user_id=?", (user_id,)), ("SELECT approved FROM access_requests WHERE user_id=?", (user_id,))
     member, waiting = db.read(*look) if user_id else ([], [])
     if waiting and waiting[0]["approved"] and not member:
@@ -271,11 +280,14 @@ def login(body: LoginBody, response: Response):
 
 
 @router.post("/request")
-def request_access(body: AccountBody):
+def request_access(body: AccountBody, request: Request):
     """Anyone may ask. This gives no access: it only puts the person on the administrator's list."""
     if not enabled():
         raise HTTPException(404, "Not found")
     email, name = body.email.strip().lower(), body.name.strip()
+    limits = [(("request", hosting.client_ip(request)), 10)]
+    _slow_down(limits, "Too many requests. Wait 15 minutes and try again.")
+    _count(limits)
     members, waiting, same_name = db.read(
         ("SELECT 1 FROM members LIMIT 1", ()), ("SELECT email FROM access_requests", ()),
         ("SELECT email FROM members WHERE lower(name)=lower(?) UNION ALL SELECT email FROM access_requests WHERE lower(name)=lower(?)", (name, name)))
@@ -285,7 +297,7 @@ def request_access(body: AccountBody):
         raise HTTPException(409, "Somebody already uses this name. Add your surname or an initial.")
     if len(waiting) >= MAX_REQUESTS:
         raise HTTPException(429, "Too many requests are waiting. Ask the administrator to look at them first.")
-    user_id = create_account(email, body.password) or verify(email, body.password)
+    user_id = create_account(email, body.password) or verify(email, body.password, request)
     if not user_id:
         raise HTTPException(422, "This email already has an account with another password. Enter that password.")
     if db.read(("SELECT 1 FROM members WHERE user_id=?", (user_id,)))[0]:
@@ -353,8 +365,8 @@ def end_sessions(user_id):
 
 
 @router.post("/password")
-def change_password(body: PasswordBody, user: Me, response: Response):
-    if verify(user["email"], body.current) != user["user_id"]:
+def change_password(body: PasswordBody, user: Me, request: Request, response: Response):
+    if verify(user["email"], body.current, request) != user["user_id"]:
         raise HTTPException(422, "The current password is wrong")
     set_password(user["user_id"], body.new)
     end_sessions(user["user_id"])  # signs out every other browser

@@ -106,6 +106,9 @@ def explain(error):
     if "timeout" in text or "timed out" in text:
         return ("The database did not answer. Check your internet connection. If a wrong password was used recently, Supabase may be "
                 "blocking your address: see Network Bans in the project's Database settings, or wait about 30 minutes.")
+    if "unreachable" in text or "assign requested address" in text or "translate host" in text or "resolve host" in text:
+        return ("The database address cannot be reached from here. The direct Supabase address (db....supabase.co) needs IPv6, which many hosts "
+                "do not have. Use the \"Session pooler\" address from Supabase's Connect page instead.")
     return f"Cannot connect to the database: {text}"
 
 

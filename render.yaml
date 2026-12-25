@@ -1,0 +1,16 @@
+# Render reads this when you choose New > Blueprint. It asks you for the two secrets; never write them here.
+services:
+  - type: web
+    name: seedground
+    runtime: docker
+    region: frankfurt # closest to the database in Ireland; cannot be changed later
+    plan: free # sleeps after 15 minutes without visitors; the first visit then takes about a minute
+    healthCheckPath: /healthz
+    # The free plan has no disk, so photos and exports are kept in Supabase Storage. On a paid plan you can add one,
+    # and SeedGround notices it by itself:
+    # disk: { name: data, mountPath: /var/data, sizeGB: 1 }
+    envVars:
+      - key: SEEDGROUND_DB_URL # Supabase > Connect > "Session pooler", with the database password filled in
+        sync: false
+      - key: SEEDGROUND_STORAGE_KEY # Supabase secret key (sb_secret_...)
+        sync: false
