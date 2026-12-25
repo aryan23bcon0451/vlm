@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --color-ink: #101828;
+  --color-body: #475467;
+  --color-line: #eaecf0;
+  --color-page: #f9fafb;
+  --color-brand-50: #f4ebff;
+  --color-brand-100: #e9d7fe;
+  --color-brand-500: #9e77ed;
+  --color-brand-600: #7f56d9;
+  --color-brand-700: #6941c6;
+  --color-sun: #fdb913;
+}
+
+@layer base {
+  body { @apply bg-page font-sans text-sm text-body antialiased; }
+  h1, h2, h3 { @apply font-semibold text-ink; }
+  button:not(:disabled), select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
+}
+@layer components {
+  .card { @apply rounded-xl border border-line bg-white shadow-xs; }
+  .field { @apply w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-ink shadow-xs placeholder:text-gray-500; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
